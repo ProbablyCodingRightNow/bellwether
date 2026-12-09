@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   easternTime, isEarlyClose, latestCompletedTradingDate, normalizeHistoricalQuote,
-  previousTradingDate, quotePhase, quoteTradingDate, quoteWindow,
+  previousTradingDate, quotePhase, quoteSessionAt, quoteTradingDate, quoteWindow,
 } from '../web/option-sessions.mjs';
 
 const weekly = { root: 'SPXW', expiry: '2026-12-18' };
@@ -79,6 +79,16 @@ test('Curb is opt-in, permitted only on covered index dates', () => {
   assert.equal(quotePhase(quoteWindow(equity, date, { includeCurb: true }), curb), null);
 });
 
+test('streaming quote sessions respect the individual contract expiry cutoff', () => {
+  const date = weekly.expiry;
+  const options = { includeCurb: true };
+  const afterClose = easternTime(date, 16, 3);
+  assert.equal(quoteSessionAt(weekly, afterClose, options), null);
+  assert.deepEqual(quoteSessionAt({ ...weekly, expiry: '2026-12-21' }, afterClose, options), { date, phase: 'regular' });
+  assert.deepEqual(quoteSessionAt({ ...weekly, expiry: '2026-12-21' }, easternTime(date, 16, 20), options), { date, phase: 'curb' });
+  assert.deepEqual(quoteSessionAt(weekly, easternTime(date, 15, 59), options), { date, phase: 'regular' });
+});
+
 test('calendar overrides handle exceptional closures and schedule changes', () => {
   const date = '2026-12-08';
   const calendar = new Map([[date, { closed: true }], ['2026-12-09', { earlyClose: true }]]);
@@ -90,7 +100,8 @@ test('calendar overrides handle exceptional closures and schedule changes', () =
 test('historical quotes keep the reported side and timestamps without filling missing fields', () => {
   const ticker = 'O:SPXW261218C06800000';
   const quote = normalizeHistoricalQuote(ticker, {
-    ask_price: 5.4, ask_size: 3, sip_timestamp: '1796769000123999998', sequence_number: 42,
+    bid_price: 0, bid_size: 0, ask_price: 5.4, ask_size: 3,
+    sip_timestamp: '1796769000123999998', sequence_number: 42,
   });
   assert.deepEqual(quote, {
     ticker, bid: null, ask: 5.4, bidSize: null, askSize: 3,

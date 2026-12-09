@@ -1,4 +1,4 @@
-import { parseContract } from './market.mjs';
+import { readQuote } from './market.mjs';
 
 const eastern = 'America/New_York';
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: eastern });
@@ -179,25 +179,21 @@ export function quoteAvailability(contract, time) {
   return { currentDate: active ? date : null, previousDate };
 }
 
+export function quoteSessionAt(contract, time, options) {
+  const date = quoteTradingDate(contract, time, options);
+  const phase = date && quotePhase(quoteWindow(contract, date, options), time);
+  return phase ? { date, phase } : null;
+}
+
 export function normalizeHistoricalQuote(ticker, row) {
-  if (!parseContract(ticker) || !row) return null;
+  if (!row) return null;
   const nanos = row.sip_timestamp;
   const time = typeof nanos === 'string' && /^\d{1,20}$/.test(nanos)
     ? Number(BigInt(nanos) / 1_000_000n)
     : Number.isFinite(nanos) ? Math.floor(nanos / 1_000_000) : null;
-  const price = value => Number.isFinite(value) && value >= 0 ? value : null;
-  const size = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
-  const bid = price(row.bid_price);
-  const ask = price(row.ask_price);
-  if (!(time > 0) || !(bid > 0 || ask > 0)) return null;
-
-  const bidSize = size(row.bid_size);
-  const askSize = size(row.ask_size);
-  const valid = bid > 0 && ask >= bid && bidSize > 0 && askSize > 0;
-  return {
-    ticker, bid, ask, bidSize, askSize, time,
-    seq: Number.isSafeInteger(row.sequence_number) ? row.sequence_number : null,
-    mid: valid ? (bid + ask) / 2 : null,
-    spread: valid ? ask - bid : null,
-  };
+  const quote = readQuote({
+    ev: 'Q', sym: ticker, t: time, q: row.sequence_number,
+    bp: row.bid_price, ap: row.ask_price, bs: row.bid_size, as: row.ask_size,
+  });
+  return quote && (quote.bid !== null || quote.ask !== null) ? quote : null;
 }

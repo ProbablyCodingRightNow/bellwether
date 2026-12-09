@@ -1,8 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { indicators, mergeIntradayBars, priceReturns, visibleRange } from '../web/chart-data.mjs';
+import { indicators, mergeChartTail, mergeIntradayBars, priceReturns, visibleRange } from '../web/chart-data.mjs';
 
 const bars = rows => rows.map(([time, close]) => ({ time, close }));
+
+test('sparse tail responses preserve existing candles and only finalize returned bars', () => {
+  const history = bars([[300_000, 4], [600_000, 5], [900_000, 6]]);
+  assert.deepEqual(mergeChartTail(history, [], 900_000), history);
+  const tail = bars([[300_000, 4.2], [1_200_000, 6.2]]);
+  const merged = mergeChartTail(history, tail, 900_000);
+  assert.deepEqual(merged, [{ ...tail[0], complete: true }, history[1], history[2], tail[1]]);
+  const updates = [300_000, 600_000].map(time => ({ time, open: 7, high: 7, low: 7, close: 7, volume: 1 }));
+  assert.deepEqual(mergeIntradayBars(merged, updates, '5m', 1_203_000, 0).map(bar => bar.close), [4.2, 7, 6, 6.2]);
+});
 
 test('second bars build a forming candle, roll at both interval boundaries, and preserve published history', () => {
   const base = 900_000;

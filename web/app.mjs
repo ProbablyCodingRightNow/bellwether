@@ -3,7 +3,7 @@ import { demoBars, demoChain, demoCloses, demoExpiries, demoQuote, demoUnderlyin
 
 import { openVolatility, paintReturns } from './insight-view.mjs';
 import { createChartView } from './chart-view.mjs';
-import { quoteAvailability, quoteTradingDate } from './option-sessions.mjs';
+import { quoteAvailability, quoteSessionAt } from './option-sessions.mjs';
 
 const client = crypto.randomUUID();
 const $ = id => document.getElementById(id);
@@ -1130,7 +1130,7 @@ async function tick() {
 const quoteSessionOptions = { includeCurb: true };
 let lastContextSecond = -1;
 const quoteContext = new Map();
-const quoteDates = new Map();
+const quoteSessions = new Map();
 
 function sessionFor(contract, now) {
   const second = Math.floor(now / 1000);
@@ -1143,14 +1143,15 @@ function sessionFor(contract, now) {
   return quoteContext.get(id);
 }
 
-function tradingDateFor(contract, quote) {
-  if (quote.sessionDate) return quote.sessionDate;
-  const id = contract.root + '/' + Math.floor(quote.time / 1000);
-  if (!quoteDates.has(id)) {
-    if (quoteDates.size >= 256) quoteDates.delete(quoteDates.keys().next().value);
-    quoteDates.set(id, quoteTradingDate(contract, quote.time, quoteSessionOptions));
+function sessionAtQuote(contract, quote) {
+  if (!quote) return null;
+  if (quote.sessionDate) return { date: quote.sessionDate, phase: quote.phase };
+  const id = contract.root + '/' + contract.expiry + '/' + Math.floor(quote.time / 1000);
+  if (!quoteSessions.has(id)) {
+    if (quoteSessions.size >= 256) quoteSessions.delete(quoteSessions.keys().next().value);
+    quoteSessions.set(id, quoteSessionAt(contract, quote.time, quoteSessionOptions));
   }
-  return quoteDates.get(id);
+  return quoteSessions.get(id);
 }
 
 function setLiveQuote(target, ticker, live, now) {
@@ -1158,12 +1159,16 @@ function setLiveQuote(target, ticker, live, now) {
   if (!live && !stored) return target.delete(ticker);
   const contract = bindings.get(ticker)?.contract ?? parseContract(ticker);
   const { currentDate, previousDate } = sessionFor(contract, now);
-  const liveDate = live && tradingDateFor(contract, live);
-  const storedDate = stored && tradingDateFor(contract, stored);
+  let liveSession = sessionAtQuote(contract, live);
+  if (live && !liveSession) {
+    live = target.get(ticker)?.raw;
+    liveSession = sessionAtQuote(contract, live);
+  }
+  const storedSession = sessionAtQuote(contract, stored);
   const latestFor = date => {
     if (!date) return null;
-    if (liveDate === date && (storedDate !== date || live.time >= stored.time)) return live;
-    return storedDate === date ? stored : null;
+    if (liveSession?.date === date && (storedSession?.date !== date || live.time >= stored.time)) return live;
+    return storedSession?.date === date ? stored : null;
   };
   const current = latestFor(currentDate);
   const previous = !current && latestFor(previousDate);
@@ -1173,6 +1178,7 @@ function setLiveQuote(target, ticker, live, now) {
   const previousSession = Boolean(previous);
   if (old?.raw === selected && old.previous === previousSession) return false;
   target.set(ticker, { ...selected, raw: selected, previous: previousSession,
+    phase: (selected === live ? liveSession : storedSession)?.phase,
     sessionDate: previousSession ? previousDate : currentDate });
   return true;
 }
@@ -1229,7 +1235,8 @@ function openQuoteStream() {
       streamedQuotes.clear();
     }
     for (const quote of batch.quotes) {
-      if (keepQuote(streamedQuotes, quote)) changedQuotes.add(quote.ticker);
+      const contract = bindings.get(quote.ticker)?.contract ?? parseContract(quote.ticker);
+      if (contract && sessionAtQuote(contract, quote) && keepQuote(streamedQuotes, quote)) changedQuotes.add(quote.ticker);
     }
     if (streamFrame || !changedQuotes.size) return;
     streamFrame = requestAnimationFrame(() => {

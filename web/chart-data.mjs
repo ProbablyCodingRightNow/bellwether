@@ -16,6 +16,14 @@ export function aggregateStart(time, interval) {
   return Math.floor(time / intradayInterval[interval]) * intradayInterval[interval];
 }
 
+export function mergeChartTail(history, tail, completeBefore) {
+  const merged = seriesByTime(history);
+  for (const bar of seriesByTime(tail).values()) {
+    merged.set(bar.time, bar.time < completeBefore ? { ...bar, complete: true } : bar);
+  }
+  return [...merged.values()];
+}
+
 export function mergeIntradayBars(history, seconds, interval, now, completeBefore, secondsFrom = -Infinity) {
   const merged = seriesByTime(history);
   const latest = aggregateStart(now, interval);
@@ -23,7 +31,8 @@ export function mergeIntradayBars(history, seconds, interval, now, completeBefor
   // Corrections replace the previous report for that second, including its volume.
   for (const bar of [...seriesByTime(seconds).values()].sort((a, b) => a.time - b.time)) {
     const time = aggregateStart(bar.time, interval);
-    if (time > latest || (merged.has(time) && (time < completeBefore || time < secondsFrom))) continue;
+    const published = merged.get(time);
+    if (time > latest || (published && (published.complete || time < completeBefore || time < secondsFrom))) continue;
     const candle = building.get(time);
     if (!candle) {
       building.set(time, { ...bar, time, forming: time === latest });

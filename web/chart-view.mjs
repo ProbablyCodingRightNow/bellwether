@@ -1,4 +1,4 @@
-import { aggregateStart, indicators, intradayInterval, mergeIntradayBars, priceReturns, seriesByTime, validPrice, visibleRange } from './chart-data.mjs';
+import { aggregateStart, indicators, intradayInterval, mergeChartTail, mergeIntradayBars, priceReturns, seriesByTime, validPrice, visibleRange } from './chart-data.mjs';
 import { tickerPattern } from './market.mjs';
 
 const intervals = { '5m': '5 min', '15m': '15 min', '1d': 'Daily' };
@@ -412,9 +412,9 @@ export function createChartView(panel, { loadBars, onSymbolsChange }) {
         if (result.status !== 'fulfilled' || !Number.isFinite(result.value.start)) return;
         const ticker = changed[i];
         const cached = loaded.get(ticker);
-        cached.bars = cached.bars.filter(bar => bar.time < result.value.start).concat(result.value.bars);
-        cached.completeBefore = result.value.completeBefore;
         minuteRevisions.set(ticker, minutes[ticker]);
+        if (!result.value.bars.length) return;
+        cached.bars = mergeChartTail(cached.bars, result.value.bars, result.value.completeBefore);
         changedBars = true;
       });
       if (changedBars) renderResults(true);
