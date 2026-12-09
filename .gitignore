@@ -1,0 +1,13 @@
+/.agents/
+/.aws/
+/.codex/
+/.env*
+/.npmrc
+/.swiftpm/
+/.build/
+/bellwether
+/Bellwether Demo.command
+/Bellwether Live.command
+.DS_Store
+*.log
+node_modules/

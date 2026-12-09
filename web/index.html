@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bellwether · Options</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/chart.css">
+  <link rel="stylesheet" href="/surface.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Bellwether</div>
+    <div class="toolbar-divider"></div>
+    <div class="search">
+      <span class="search-icon" aria-hidden="true"></span>
+      <input id="search" aria-label="Search ticker" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false" placeholder="Find ticker" autocomplete="off" spellcheck="false" maxlength="10">
+      <kbd aria-hidden="true">/</kbd>
+      <ul id="suggestions" role="listbox" class="suggestions" hidden></ul>
+    </div>
+    <nav id="quick" aria-label="Quick tickers">
+      <button type="button" data-ticker="SPY">SPY</button>
+      <button type="button" data-ticker="QQQ">QQQ</button>
+      <button type="button" data-ticker="SPX">SPX</button>
+    </nav>
+    <nav class="view-switch" aria-label="Terminal views">
+      <button type="button" class="utility" id="options-tab" aria-controls="options-panel" aria-pressed="true">Options</button>
+      <button type="button" class="utility" id="charts-tab" aria-controls="chart-panel" aria-pressed="false">Charts</button>
+    </nav>
+    <div class="toolbar-actions">
+      <div id="mode" class="badge" aria-label="Quote mode">DEMO</div>
+      <button type="button" id="watch-button" class="utility" aria-controls="watch" aria-expanded="false"><span class="bookmark" aria-hidden="true"></span><span>Watchlist</span><span id="pin-count">0</span></button>
+      <button type="button" id="settings-button" class="utility" aria-haspopup="dialog" aria-label="Settings" title="Settings"><span aria-hidden="true">⚙</span><span class="settings-label">Settings</span></button>
+    </div>
+  </header>
+
+  <main id="options-panel">
+    <section class="instrument" aria-labelledby="ticker">
+      <div class="identity">
+        <h1 id="ticker">SPY</h1>
+        <div class="instrument-meta">
+          <div id="instrument-name">SPDR S&amp;P 500 ETF Trust</div>
+          <div id="underlying-source"></div>
+        </div>
+        <span id="underlying-price"></span>
+      </div>
+      <div class="feed" id="feed" role="status" aria-live="polite">
+        <span class="lamp" aria-hidden="true"></span><span id="feed-state">Opening terminal</span>
+        <span id="feed-detail"></span>
+        <button type="button" id="retry-inline" class="utility" hidden>Retry quotes</button>
+      </div>
+    </section>
+
+    <section class="performance" aria-label="Underlying price returns">
+      <dl id="returns"></dl>
+      <span id="returns-status">Price returns</span>
+    </section>
+
+    <section class="chain" aria-labelledby="chain-heading">
+      <div class="chain-tools">
+        <div class="chain-title">
+          <h2 id="chain-heading">Options chain</h2>
+          <span id="chain-count"></span>
+        </div>
+        <div class="chain-actions">
+          <div id="sides" class="segmented" role="group" aria-label="Option side">
+            <button type="button" data-side="call" aria-pressed="true">Calls</button>
+            <button type="button" data-side="put" aria-pressed="false">Puts</button>
+          </div>
+          <div id="chain-layout" class="segmented" role="group" aria-label="Chain columns">
+            <button type="button" data-layout="quotes" aria-pressed="false">Quotes</button>
+            <button type="button" data-layout="greeks" aria-pressed="true">Greeks</button>
+          </div>
+          <button type="button" id="volatility-button" class="utility" aria-haspopup="dialog">IV surface</button>
+          <button type="button" id="center" class="utility" disabled><span aria-hidden="true">◎</span> ATM</button>
+        </div>
+      </div>
+      <div class="date-tools">
+        <span id="expiry-label">Expiry</span>
+        <div id="expiries" class="chips" role="group" aria-labelledby="expiry-label"></div>
+        <button type="button" class="utility" id="more-expiries" hidden>Later dates</button>
+      </div>
+      <div id="series-tools" class="date-tools" hidden>
+        <span id="series-label">Series</span>
+        <div id="series" class="chips" role="group" aria-labelledby="series-label"></div>
+      </div>
+      <div class="table-area">
+        <div id="chain-scroll" class="chain-scroll" tabindex="0" aria-label="Scrollable options chain">
+          <table id="chain-table" class="chain-table" aria-label="Options bid and ask by strike" hidden>
+            <thead id="columns"></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div id="empty" class="empty" role="status">Loading options chain…</div>
+      </div>
+      <footer class="chain-footer">
+        <span><span id="footer-info">Prices per share · Sizes in contracts</span><span id="metrics-source" role="status"></span></span>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Strikes <span class="footer-dot">·</span> <kbd>↵</kbd> Details</span>
+      </footer>
+    </section>
+  </main>
+  <main id="chart-panel" aria-label="Charts" hidden></main>
+
+  <aside id="watch" class="drawer" aria-labelledby="watch-heading" hidden>
+    <header><h2 id="watch-heading">Watchlist</h2><button type="button" class="close" aria-label="Close watchlist" data-close="watch">×</button></header>
+    <div id="watch-list" class="drawer-body"></div>
+  </aside>
+  <aside id="detail" class="drawer" aria-labelledby="detail-heading" hidden>
+    <header><h2 id="detail-heading">Contract details</h2><button type="button" class="close" aria-label="Close contract details" data-close="detail">×</button></header>
+    <div class="drawer-body">
+      <p id="detail-name"></p>
+      <code id="detail-ticker"></code>
+      <dl id="detail-quotes"></dl>
+      <button type="button" id="pin" class="primary" aria-pressed="false">Pin contract</button>
+    </div>
+  </aside>
+  <dialog id="volatility" aria-labelledby="volatility-heading">
+    <header>
+      <h2 id="volatility-heading">IV surface</h2>
+      <button type="button" class="close" id="close-volatility" aria-label="Close IV surface">×</button>
+    </header>
+    <div class="volatility-body">
+      <div class="volatility-toolbar">
+        <p id="volatility-source"></p>
+        <div class="chain-actions">
+          <div id="volatility-sides" class="segmented" role="group" aria-label="Volatility contract side">
+            <button type="button" data-vol-side="OTM" aria-pressed="true" title="Out-of-the-money contracts">OTM</button>
+            <button type="button" data-vol-side="C" aria-pressed="false">Calls</button>
+            <button type="button" data-vol-side="P" aria-pressed="false">Puts</button>
+          </div>
+          <button type="button" class="utility" id="refresh-volatility">Refresh</button>
+        </div>
+      </div>
+      <p id="volatility-status" role="status"></p>
+      <div id="volatility-grid" class="volatility-grid" tabindex="0" aria-label="Implied volatility by expiry and moneyness" hidden></div>
+      <div id="volatility-detail" class="volatility-detail" aria-live="polite" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="settings-heading">
+    <header><h2 id="settings-heading">Settings</h2><button type="button" class="close" id="close-settings" aria-label="Close settings">×</button></header>
+    <div class="settings-body">
+      <fieldset>
+        <legend>Quote mode</legend>
+        <label><input type="radio" name="mode" value="live"> Real-time</label>
+        <label><input type="radio" name="mode" value="demo"> Demo</label>
+        <p>Demo uses synthetic prices and works offline.</p>
+      </fieldset>
+      <form id="key-form" autocomplete="off">
+        <label for="key">Massive API key</label>
+        <input id="key" type="password" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Enter a session key">
+        <p id="key-state"></p>
+        <div class="form-actions">
+          <button type="submit" class="primary">Save key</button>
+          <button type="button" id="clear-key" class="utility">Clear key</button>
+          <button type="button" id="retry" class="utility">Retry feed</button>
+        </div>
+      </form>
+      <p id="settings-status" role="status"></p>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,118 @@
+#volatility {
+  max-height: calc(100dvh - 24px);
+}
+
+.volatility-toolbar {
+  flex-wrap: wrap;
+}
+
+.volatility-toolbar .chain-actions {
+  flex-wrap: wrap;
+  justify-content: start;
+}
+
+.volatility-toolbar #volatility-source {
+  margin: 0;
+}
+
+.surface-plot {
+  --plot-border: #d8e3d8;
+  --plot-paper: #f6f8f4;
+  margin-bottom: 8px;
+}
+
+.surface-controls,
+.surface-filters,
+.surface-camera,
+.surface-help,
+.surface-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.surface-controls,
+.surface-help {
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+.surface-controls {
+  margin: 6px 0 8px;
+}
+
+.surface-filters,
+.surface-legend {
+  gap: 6px 14px;
+}
+
+.surface-camera {
+  gap: 4px;
+}
+
+.surface-field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.surface-field select {
+  min-height: 25px;
+  padding: 1px 5px;
+  border: 1px solid var(--strong-line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+
+.surface-field input {
+  accent-color: var(--accent);
+}
+
+.surface-canvas {
+  display: block;
+  width: 100%;
+  height: clamp(240px, 48vh, 410px);
+  box-sizing: border-box;
+  border: 1px solid var(--plot-border);
+  border-radius: 5px;
+  background: var(--plot-paper);
+  cursor: grab;
+  touch-action: none;
+}
+
+.surface-canvas.dragging {
+  cursor: grabbing;
+}
+
+.surface-help {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.surface-help p {
+  margin: 0;
+}
+
+.surface-legend span::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  vertical-align: middle;
+  content: '';
+}
+
+.surface-reported::before {
+  background: #316e57;
+  border-radius: 50%;
+}
+
+.surface-estimated::before {
+  outline: 1px solid #9b774c;
+  background: #d8ae7790;
+}
