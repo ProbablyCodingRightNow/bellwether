@@ -7,7 +7,7 @@ const colors = {
   price: '#195448', up: '#23765c', down: '#a64b42', sma: '#9b5e1d',
   ema: '#3f62a0', rsi: '#765280', grid: '#e6e9e1', axis: '#5b655e', cursor: '#75857b',
 };
-const compareColors = [colors.price, '#4164a3', '#9e521e', '#825485', '#a44455'];
+const compareColors = [colors.price, '#4164a3', '#9e521e', '#825485'];
 const indicatorLabels = { sma: 'SMA 20', ema: 'EMA 20', rsi: 'RSI 14' };
 const priceFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 2 });
@@ -90,22 +90,27 @@ export function createChartView(panel, { loadBars, onSymbolsChange }) {
       <span class="price-chart-source" role="status"></span>
       <button type="button" class="utility" data-chart-action="refresh">Refresh</button>
     </header>
-    <section class="chart-quote" aria-label="Trade and level 1 quote">
-      <div class="chart-quote-trade">
-        <h3 id="stock-price-label">Last trade</h3>
-        <div class="chart-quote-value" id="stock-price">—</div>
-        <p class="chart-quote-meta" id="stock-price-source"></p>
-      </div>
-      <div class="chart-quote-book" id="stock-book">
-        <h3>L1 NBBO</h3>
-        <dl>
-          <div><dt>Bid</dt><dd class="chart-quote-value" id="stock-bid">—</dd><dd class="chart-quote-size" id="stock-bid-size"></dd></div>
-          <div><dt>Ask</dt><dd class="chart-quote-value" id="stock-ask">—</dd><dd class="chart-quote-size" id="stock-ask-size"></dd></div>
-          <div><dt>Spread</dt><dd class="chart-quote-value" id="stock-spread">—</dd></div>
-        </dl>
-        <p class="chart-quote-meta" id="stock-quote-source"></p>
-      </div>
+    <section class="chart-quote" aria-label="Trades and level 1 quotes">
       <span class="chart-quote-status" id="stock-status" role="status"></span>
+      <div class="chart-quote-panels"></div>
+      <template>
+        <section class="chart-quote-panel">
+          <header><h3><i aria-hidden="true"></i><span data-stock="ticker"></span></h3><span data-stock="book-label">L1 NBBO</span></header>
+          <div class="chart-quote-grid">
+            <div>
+              <div data-stock="price-label">Last trade</div>
+              <div class="chart-quote-value" data-stock="price">—</div>
+            </div>
+            <dl data-stock="book">
+              <div><dt>Bid</dt><dd class="chart-quote-value" data-stock="bid">—</dd><dd data-stock="bid-size"></dd></div>
+              <div><dt>Ask</dt><dd class="chart-quote-value" data-stock="ask">—</dd><dd data-stock="ask-size"></dd></div>
+              <div><dt>Spread</dt><dd class="chart-quote-value" data-stock="spread">—</dd></div>
+            </dl>
+          </div>
+          <p class="chart-quote-meta" data-stock="price-source"></p>
+          <p class="chart-quote-meta" data-stock="quote-source"></p>
+        </section>
+      </template>
     </section>
     <div class="price-chart-tools">
       <div class="price-chart-group" role="group" aria-label="Bar interval">
@@ -151,6 +156,9 @@ export function createChartView(panel, { loadBars, onSymbolsChange }) {
   const find = selector => container.querySelector(selector);
   const title = find('h2');
   const source = find('.price-chart-source');
+  const quotePanels = new Map();
+  const quoteArea = find('.chart-quote-panels');
+  const quoteTemplate = find('.chart-quote template');
   const tickers = find('.price-chart-tickers');
   const compare = find('form');
   const input = compare.elements[0];
@@ -288,8 +296,31 @@ export function createChartView(panel, { loadBars, onSymbolsChange }) {
       return chip;
     });
     tickers.replaceChildren(...chips);
+    paintQuotePanels();
   }
 
+  function paintQuotePanels() {
+    const symbols = allSymbols();
+    for (const ticker of quotePanels.keys()) {
+      if (!symbols.includes(ticker)) quotePanels.delete(ticker);
+    }
+    const panels = symbols.map((ticker, i) => {
+      let panel = quotePanels.get(ticker);
+      if (!panel) {
+        const element = quoteTemplate.content.firstElementChild.cloneNode(true);
+        const fields = Object.fromEntries([...element.querySelectorAll('[data-stock]')].map(el => [el.dataset.stock, el]));
+        element.dataset.ticker = ticker;
+        element.setAttribute('aria-label', ticker + ' quote');
+        fields.ticker.textContent = ticker;
+        panel = { element, fields };
+        quotePanels.set(ticker, panel);
+      }
+      panel.element.style.setProperty('--series-color', compareColors[i]);
+      for (const [name, el] of Object.entries(panel.fields)) el.id = i === 0 ? 'stock-' + name : '';
+      return panel.element;
+    });
+    quoteArea.replaceChildren(...panels);
+  }
   function updateNavigation() {
     const total = results?.times.length ?? 0;
     const count = range.end - range.start;
@@ -755,6 +786,7 @@ export function createChartView(panel, { loadBars, onSymbolsChange }) {
 
   return {
     symbols: () => panel.hidden || demo ? [] : allSymbols(),
+    quotePanels: () => panel.hidden ? null : quotePanels,
     liveSymbols,
     acceptSeconds,
     backfillSeconds,

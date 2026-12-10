@@ -179,39 +179,34 @@ button.price-chart-ticker:hover,
 }
 
 .chart-quote {
-  display: grid;
-  grid-template-columns: minmax(0, 158px) minmax(0, 350px) minmax(0, 1fr);
-  align-items: start;
   flex: none;
-  padding: 8px 13px;
+  padding: 6px 13px 9px;
   border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.chart-quote h3 { margin: 0 0 3px; font-size: 11px; font-weight: 680; }
-.chart-quote-trade { padding-right: 10px; }
-.chart-quote-value { font-size: 16px; font-weight: 680; line-height: 21px; white-space: nowrap; }
-.chart-quote-book { padding: 0 12px; border-left: 1px solid var(--line); }
-.chart-quote-book dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; gap: 8px; }
-.chart-quote-book dd { margin: 0; }
-.chart-quote-book dt,
-.chart-quote-size,
-.chart-quote-meta,
-.chart-quote-status { font-size: 11px; color: var(--muted); }
-.chart-quote-size { min-height: 14px; white-space: nowrap; }
-.chart-quote-meta { margin-top: 3px; min-height: 14px; white-space: nowrap; }
-.chart-quote-status { line-height: 16px; }
+.chart-quote-status { display: block; min-height: 15px; text-align: right; }
+.chart-quote-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chart-quote-panel {
+  flex: 1 1 244px;
+  min-width: 0;
+  max-width: 340px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.chart-quote-panel header { display: flex; justify-content: space-between; gap: 5px; align-items: baseline; margin-bottom: 4px; }
+.chart-quote-panel h3 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ink); font-size: 12px; }
+.chart-quote-panel i { width: 7px; height: 7px; border-radius: 50%; background: var(--series-color); }
+.chart-quote-grid { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 3fr); gap: 7px; }
+.chart-quote-grid dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0; }
+.chart-quote-grid dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-quote-grid dd:not(.chart-quote-value) { min-height: 14px; }
+.chart-quote-value { font-size: 14px; font-weight: 680; line-height: 20px; white-space: nowrap; color: var(--ink); }
+.chart-quote-meta { min-height: 14px; white-space: nowrap; }
 .price-chart-forming { margin-left: 4px; color: var(--accent); background: var(--tint); padding: 2px 5px; border-radius: 4px; font-size: 10px; }
-.chart-quote:has(.chart-quote-book[hidden]) .chart-quote-status { grid-column: 2 / -1; }
-@media (max-width: 620px) {
-  .chart-quote {
-    grid-template-columns: minmax(124px, 1fr) minmax(0, 2fr);
-    row-gap: 4px;
-    padding-inline: 8px;
-  }
-  .chart-quote-status { grid-column: 1 / -1; }
-}
-@media (max-width: 455px) {
-  .chart-quote { grid-template-columns: minmax(0, 1fr); }
-  .chart-quote-book { padding: 6px 0 0; border-left: 0; border-top: 1px solid var(--line); }
-  .chart-quote:has(.chart-quote-book[hidden]) .chart-quote-status { grid-column: 1 / -1; }
-}

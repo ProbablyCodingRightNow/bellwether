@@ -43,7 +43,7 @@ const stockTime = new Intl.DateTimeFormat('en-GB', {
 });
 const maxPins = 100;
 const charts = createChartView($('chart-panel'), {
-  onSymbolsChange: queueTape,
+  onSymbolsChange: syncChartQuotes,
   loadBars(ticker, interval, { signal, demo, tail, seconds }) {
     if (demo) return Promise.resolve(demoBars(ticker, interval));
     return api('bars?' + new URLSearchParams({ ticker, interval, ...(tail ? { tail: '1' } : {}),
@@ -87,7 +87,6 @@ let quotes = new Map();
 let polledQuotes = new Map();
 let quoteStream;
 let streamReady = false;
-let streamFrame = 0;
 const streamedQuotes = new Map();
 const changedQuotes = new Set();
 let historyQuotes = new Map();
@@ -97,8 +96,10 @@ let historyStatus = '';
 let activePanel = 'options';
 const stockNbbo = new Map();
 let stockState = '';
-let stockQuoteError = '';
-let stockQuoteRequested = 0;
+const comparisonPrices = new Map();
+const stockQuoteErrors = new Map();
+const stockQuoteRequests = new Map();
+const comparisonPriceRequests = new Map();
 let stockPaintFrame = 0;
 let metrics = new Map();
 let metricController;
@@ -217,24 +218,18 @@ function queueStockPaint() {
   });
 }
 
-function paintStock() {
-  if (activePanel !== 'charts' || !view) return;
-  const ticker = view.ticker;
-  const index = ticker === 'SPX';
+function paintStock(onlyTicker) {
+  const panels = charts.quotePanels();
+  if (!panels || !view) return;
   const demo = mode === 'demo';
-  const price = underlying;
-  const nbbo = demo && price && !index
-    ? { bid: price.price - .01, ask: price.price + .01, bidSize: 300, askSize: 400, time: price.time }
-    : stockNbbo.get(ticker);
-  const format = value => value == null ? dash : stockNumbers.format(value);
   const now = Date.now();
-  const asOf = value => stockTime.format(value.time) + ' ET · ' + quoteAge(value, now);
+  const format = value => value == null ? dash : stockNumbers.format(value);
+  const asOf = value => stockTime.format(value.time) + ' ET · Age ' + quoteAge(value, now);
   const size = value => value == null ? '' : integer.format(value) + ' shares';
-  const status = index ? 'Index value · Stock NBBO unavailable'
-    : demo ? 'Synthetic trades and quotes'
-      : !hasKey ? 'Add your Massive key in Settings'
+  const status = demo ? 'Synthetic trades and quotes'
+    : !hasKey ? 'Add your Massive key in Settings'
+      : ![...panels.keys()].some(ticker => ticker !== 'SPX') ? 'Index value · Stock NBBO unavailable'
         : ({
-          key: 'Add your Massive key in Settings',
           waiting: 'Connected to Massive Stocks',
           streaming: 'Connected to Massive Stocks',
           disconnected: 'Stocks feed reconnecting',
@@ -243,61 +238,115 @@ function paintStock() {
           limit: 'Stocks connection limit',
           subscription: 'Stocks subscription unavailable',
         })[stockState] ?? 'Connecting to Massive Stocks…';
-  setText($('stock-price-label'), index ? 'Index value' : 'Last trade');
   setText($('stock-status'), status);
-  setText($('stock-price'), format(price?.price));
-  const priceSource = $('stock-price-source');
-  setText(priceSource, price ? asOf(price) : 'Waiting for price');
-  const priceTitle = price ? price.feed + ' · ' + timestamp(price.time) : '';
-  if (priceSource.title !== priceTitle) priceSource.title = priceTitle;
-  $('stock-book').hidden = index;
-  setText($('stock-bid'), format(nbbo?.bid));
-  setText($('stock-ask'), format(nbbo?.ask));
-  setText($('stock-spread'), nbbo?.bid != null && nbbo.ask != null ? format(nbbo.ask - nbbo.bid) : dash);
-  setText($('stock-bid-size'), size(nbbo?.bidSize));
-  setText($('stock-ask-size'), size(nbbo?.askSize));
-  const quoteSource = $('stock-quote-source');
-  setText(quoteSource, nbbo ? asOf(nbbo) : stockQuoteError || 'Waiting for NBBO');
-  const quoteTitle = nbbo ? (demo ? 'Demo' : 'Massive Stocks · SIP') + ' · ' + timestamp(nbbo.time) : '';
-  if (quoteSource.title !== quoteTitle) quoteSource.title = quoteTitle;
+  for (const [ticker, { fields }] of panels) {
+    if (onlyTicker && ticker !== onlyTicker) continue;
+    const index = ticker === 'SPX';
+    const price = ticker === view.ticker ? underlying : comparisonPrices.get(ticker);
+    const nbbo = demo && price && !index
+      ? { bid: price.price - .01, ask: price.price + .01, bidSize: 300, askSize: 400, time: price.time }
+      : stockNbbo.get(ticker);
+    setText(fields['price-label'], index ? 'Index value' : 'Last trade');
+    setText(fields['book-label'], index ? 'Stock NBBO unavailable' : 'L1 NBBO');
+    setText(fields.price, format(price?.price));
+    const priceSource = fields['price-source'];
+    setText(priceSource, price ? (index ? 'Index ' : 'Trade ') + asOf(price) : 'Waiting for price');
+    const priceTitle = price ? price.feed + ' · ' + timestamp(price.time) : '';
+    if (priceSource.title !== priceTitle) priceSource.title = priceTitle;
+    if (fields.book.hidden !== index) fields.book.hidden = index;
+    fields['quote-source'].hidden = index;
+    if (index) continue;
+    setText(fields.bid, format(nbbo?.bid));
+    setText(fields.ask, format(nbbo?.ask));
+    setText(fields.spread, nbbo?.bid != null && nbbo.ask != null ? format(nbbo.ask - nbbo.bid) : dash);
+    setText(fields['bid-size'], size(nbbo?.bidSize));
+    setText(fields['ask-size'], size(nbbo?.askSize));
+    const quoteSource = fields['quote-source'];
+    setText(quoteSource, nbbo ? 'NBBO ' + asOf(nbbo) : stockQuoteErrors.get(ticker) || 'Waiting for NBBO');
+    const quoteTitle = nbbo ? (demo ? 'Demo' : 'Massive Stocks · SIP') + ' · ' + timestamp(nbbo.time)
+      + ' · Age is time since this quote’s source timestamp.' : '';
+    if (quoteSource.title !== quoteTitle) quoteSource.title = quoteTitle;
+  }
 }
 
 function resetStock() {
-  stockNbbo.clear();
-  stockQuoteRequested = 0;
-  stockState = stockQuoteError = '';
+  for (const data of [stockNbbo, comparisonPrices, stockQuoteErrors, stockQuoteRequests, comparisonPriceRequests]) data.clear();
+  stockState = '';
   cancelAnimationFrame(stockPaintFrame);
   stockPaintFrame = 0;
 }
 
-function acceptStock(trade, nbbo) {
-  const ticker = view.ticker;
-  if (nbbo?.ticker === ticker && keepQuote(stockNbbo, nbbo)) queueStockPaint();
-  if (trade?.ticker !== ticker) return;
-  if (underlying?.time > trade.time ||
-      (underlying?.time === trade.time && underlying.seq != null && trade.seq != null && underlying.seq >= trade.seq) ||
-      (underlying?.time === trade.time && underlying.price === trade.price && underlying.seq === trade.seq)) return;
-  underlying = { ...trade, feed: 'Massive Stocks · Live trade' };
-  if (activePanel === 'charts') queueStockPaint();
-  else displayUnderlying();
+function acceptStock(ticker, trade, nbbo, immediate = false) {
+  const primary = ticker === view.ticker;
+  if (!primary && !charts.quotePanels()?.has(ticker)) return;
+  const newQuote = nbbo?.ticker === ticker && keepQuote(stockNbbo, nbbo);
+  const previous = primary ? underlying : comparisonPrices.get(ticker);
+  const newTrade = trade?.ticker === ticker && (!previous || trade.time > previous.time ||
+    (trade.time === previous.time && (previous.seq != null && trade.seq != null
+      ? trade.seq > previous.seq : trade.price !== previous.price || trade.seq !== previous.seq)));
+  if (newTrade) {
+    const price = { ...trade, feed: 'Massive Stocks · Live trade' };
+    if (primary) underlying = price;
+    else comparisonPrices.set(ticker, price);
+  }
+  if (activePanel === 'charts' && (newQuote || newTrade)) {
+    if (immediate) paintStock(ticker);
+    else queueStockPaint();
+  } else if (newTrade && primary) displayUnderlying();
 }
 
-async function refreshStockQuote() {
-  if (activePanel !== 'charts' || mode !== 'live' || !hasKey || view.ticker === 'SPX') return;
-  const revision = viewRevision;
-  const signal = loadController?.signal;
-  stockQuoteRequested = Date.now();
-  try {
-    const { quote } = await api('stock-quote?' + new URLSearchParams({ ticker: view.ticker }), { signal });
-    if (revision !== viewRevision || signal?.aborted) return;
-    stockQuoteError = quote ? '' : 'No NBBO reported';
-    acceptStock(null, quote);
-    queueStockPaint();
-  } catch (error) {
-    if (revision !== viewRevision || signal?.aborted) return;
-    stockQuoteError = error.code === 'entitlement' ? 'Massive Stocks NBBO access unavailable' : 'Latest NBBO unavailable';
-    queueStockPaint();
+function syncChartQuotes() {
+  const panels = charts.quotePanels();
+  if (!panels) return;
+  for (const data of [stockNbbo, comparisonPrices, stockQuoteErrors, stockQuoteRequests, comparisonPriceRequests]) {
+    for (const ticker of data.keys()) if (!panels.has(ticker)) data.delete(ticker);
   }
+  if (mode === 'demo') {
+    for (const ticker of panels.keys()) {
+      if (ticker !== view.ticker && !comparisonPrices.has(ticker)) comparisonPrices.set(ticker, demoUnderlying(ticker));
+    }
+  }
+  queueTape();
+  paintStock();
+  refreshChartQuotes();
+}
+
+function refreshChartQuotes(streamedQuotes = stockNbbo, streamedTrades = comparisonPrices) {
+  const panels = charts.quotePanels();
+  if (!panels || mode !== 'live' || !hasKey) return;
+  const now = Date.now();
+  for (const ticker of panels.keys()) {
+    if (ticker !== 'SPX' && !streamedQuotes.has(ticker) && now >= (stockQuoteRequests.get(ticker) ?? 0)) {
+      void refreshChartSnapshot(ticker, 'stock-quote', stockQuoteRequests);
+    }
+    if (ticker !== view.ticker && (ticker === 'SPX' || !streamedTrades.has(ticker)) &&
+        now >= (comparisonPriceRequests.get(ticker) ?? 0)) {
+      void refreshChartSnapshot(ticker, 'underlying', comparisonPriceRequests);
+    }
+  }
+}
+
+async function refreshChartSnapshot(ticker, endpoint, requests) {
+  const revision = tapeRevision;
+  const signal = loadController?.signal;
+  const retry = Date.now() + 15_000;
+  requests.set(ticker, retry);
+  const stillSelected = () => revision === tapeRevision && !signal?.aborted &&
+    requests.get(ticker) === retry && charts.quotePanels()?.has(ticker);
+  try {
+    const data = await api(endpoint + '?' + new URLSearchParams({ ticker }), { signal });
+    if (!stillSelected()) return;
+    if (endpoint === 'stock-quote') {
+      stockQuoteErrors.set(ticker, data.quote ? '' : 'No NBBO reported');
+      acceptStock(ticker, null, data.quote);
+    } else if (data.underlying && data.underlying.time > (comparisonPrices.get(ticker)?.time ?? 0)) {
+      comparisonPrices.set(ticker, data.underlying);
+    }
+  } catch (error) {
+    if (!stillSelected() || endpoint !== 'stock-quote') return;
+    stockQuoteErrors.set(ticker, error.code === 'entitlement' ? 'NBBO access unavailable' : 'Latest NBBO unavailable');
+  }
+  if (stillSelected()) paintStock(ticker);
 }
 
 function displayReturns() {
@@ -469,7 +518,7 @@ async function loadView() {
   if (activePanel === 'charts') {
     charts.show(view.ticker, { demo: mode === 'demo' });
     paintStock();
-    void refreshStockQuote();
+    refreshChartQuotes();
   }
   if (mode === 'live' && !hasKey) {
     showEmpty('Add a Massive key to discover live contracts.', { label: 'Open settings', run: openSettings });
@@ -1080,9 +1129,9 @@ async function tick() {
     } else {
       if (hasKey && !quoteStream) openQuoteStream();
       const stockTickers = [...new Set([view.ticker, ...charts.symbols()])].filter(ticker => ticker !== 'SPX');
-      const nbboTicker = activePanel === 'charts' && view.ticker !== 'SPX' ? view.ticker : null;
+      const nbboTickers = charts.symbols().filter(ticker => ticker !== 'SPX');
       const chartTickers = charts.liveSymbols();
-      const data = await api('tape', { body: { mode, tickers, stockTickers, nbboTicker, chartTickers, client }, signal: AbortSignal.timeout(3000) });
+      const data = await api('tape', { body: { mode, tickers, stockTickers, nbboTickers, chartTickers, client }, signal: AbortSignal.timeout(3000) });
       if (revision !== tapeRevision || data.mode !== mode) return;
       const priorState = tapeState.state;
       const priorMessage = tapeState.message;
@@ -1092,10 +1141,17 @@ async function tick() {
           stockState = data.stocks.state;
           queueStockPaint();
         }
-        acceptStock(data.stocks.trades.find(item => item.ticker === view.ticker), data.stocks.nbbo);
+        const { trades } = data.stocks;
+        const nbboQuotes = data.stocks.nbboQuotes ?? [data.stocks.nbbo].filter(Boolean);
+        for (const trade of trades) acceptStock(trade.ticker, trade, null);
+        for (const quote of nbboQuotes) acceptStock(quote.ticker, null, quote);
+        if (nbboTickers.length || charts.quotePanels()?.has('SPX')) {
+          const connected = ['waiting', 'streaming'].includes(stockState);
+          refreshChartQuotes(new Set(connected ? nbboQuotes.map(quote => quote.ticker) : []),
+            new Set(connected ? trades.map(trade => trade.ticker) : []));
+        }
         if (hasKey) charts.updateStocks(data.stocks);
       }
-      if (nbboTicker && !data.stocks?.nbbo && Date.now() - stockQuoteRequested >= 15_000) void refreshStockQuote();
       const wanted = new Set(tickers);
       for (const ticker of streamedQuotes.keys()) {
         if (!wanted.has(ticker)) streamedQuotes.delete(ticker);
@@ -1200,9 +1256,16 @@ function closeQuoteStream() {
   quoteStream?.close();
   quoteStream = undefined;
   streamReady = false;
-  cancelAnimationFrame(streamFrame);
-  streamFrame = 0;
   streamedQuotes.clear();
+  changedQuotes.clear();
+}
+
+function paintStreamedOptions() {
+  const now = Date.now();
+  for (const ticker of changedQuotes) {
+    if (!setLiveQuote(quotes, ticker, streamedQuotes.get(ticker), now)) changedQuotes.delete(ticker);
+  }
+  if (changedQuotes.size) paintTape(changedQuotes);
   changedQuotes.clear();
 }
 
@@ -1223,8 +1286,8 @@ function openQuoteStream() {
   source.addEventListener('stock', event => {
     if (quoteStream !== source || mode !== 'live' || activePanel !== 'charts') return;
     const update = JSON.parse(event.data);
-    if (update.ticker !== view.ticker) return;
-    acceptStock(update.trade, update.nbbo);
+    if (!charts.quotePanels()?.has(update.ticker)) return;
+    acceptStock(update.ticker, update.trade, update.nbbo, true);
   });
   source.addEventListener('message', event => {
     if (quoteStream !== source || mode !== 'live') return;
@@ -1238,16 +1301,7 @@ function openQuoteStream() {
       const contract = bindings.get(quote.ticker)?.contract ?? parseContract(quote.ticker);
       if (contract && sessionAtQuote(contract, quote) && keepQuote(streamedQuotes, quote)) changedQuotes.add(quote.ticker);
     }
-    if (streamFrame || !changedQuotes.size) return;
-    streamFrame = requestAnimationFrame(() => {
-      streamFrame = 0;
-      const now = Date.now();
-      for (const ticker of changedQuotes) {
-        if (!setLiveQuote(quotes, ticker, streamedQuotes.get(ticker), now)) changedQuotes.delete(ticker);
-      }
-      if (changedQuotes.size) paintTape(changedQuotes);
-      changedQuotes.clear();
-    });
+    if (changedQuotes.size) paintStreamedOptions();
   });
 }
 
@@ -1305,7 +1359,7 @@ function selectPanel(panel) {
     closeDrawer(false);
     if (view) charts.show(view.ticker, { demo: mode === 'demo' });
     paintStock();
-    void refreshStockQuote();
+    refreshChartQuotes();
   } else {
     charts.hide();
     displayUnderlying();

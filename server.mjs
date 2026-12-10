@@ -42,13 +42,15 @@ export function createTerminal({
   const pendingQuotes = new Map();
   let scheduledPush;
   let resetQueued = false;
-  let stockQueued = false;
+  const pendingStocks = new Set();
+  let stockResetQueued = false;
   let secondsBackfill = false;
   const pendingSeconds = new Map();
   const indexHours = new Map();
   const tape = new Tape(Socket, connectionReleaseMs, 'options', queueQuote);
-  const stocks = new Tape(Socket, connectionReleaseMs, 'stocks', () => {
-    stockQueued = true;
+  const stocks = new Tape(Socket, connectionReleaseMs, 'stocks', (_quote, ticker) => {
+    if (ticker) pendingStocks.add(ticker);
+    else stockResetQueued = true;
     schedulePush();
   }, queueSecond);
   const indices = new Tape(Socket, connectionReleaseMs, 'indices', undefined, queueSecond);
@@ -60,15 +62,18 @@ export function createTerminal({
     return event + 'data: ' + JSON.stringify(data) + '\n\n';
   }
 
-  function stockEvent() {
-    const ticker = stocks.nbboTicker;
+  function stockEvent(ticker) {
     return streamEvent({
       ticker, trade: stocks.quotes.get(ticker) ?? null, nbbo: stocks.nbbo.get(ticker) ?? null,
     }, 'stock');
   }
 
+  function stockSnapshot() {
+    return stocks.nbboTickers.size ? [...stocks.nbboTickers].map(stockEvent).join('') : stockEvent(null);
+  }
+
   function streamSnapshot() {
-    return streamEvent({ quotes: [...tape.quotes.values()], reset: true }) + stockEvent();
+    return streamEvent({ quotes: [...tape.quotes.values()], reset: true }) + stockSnapshot();
   }
 
   function queueSecond(symbol, bar) {
@@ -100,10 +105,13 @@ export function createTerminal({
       const bars = [...pendingSeconds.values()].filter(bar => bar.ticker === 'SPX'
         ? indices.secondSymbols.has('I:SPX') : stocks.secondSymbols.has(bar.ticker));
       const candles = bars.length || secondsBackfill ? streamEvent({ bars, backfill: secondsBackfill }, 'seconds') : '';
-      const data = quotes + (stockQueued ? stockEvent() : '') + candles;
+      const stockUpdates = stockResetQueued ? stockSnapshot()
+        : [...pendingStocks].filter(ticker => stocks.nbboTickers.has(ticker)).map(stockEvent).join('');
+      const data = quotes + stockUpdates + candles;
       pendingQuotes.clear();
       resetQueued = false;
-      stockQueued = false;
+      stockResetQueued = false;
+      pendingStocks.clear();
       secondsBackfill = false;
       pendingSeconds.clear();
       if (data) for (const response of quoteClients) sendQuoteEvent(response, data);
@@ -215,8 +223,9 @@ export function createTerminal({
               stockTickers.some(ticker => typeof ticker !== 'string' || !tickerPattern.test(ticker))) {
             throw new RequestError('input', 'Invalid stock subscriptions.');
           }
-          const nbboTicker = body.nbboTicker ?? null;
-          if (nbboTicker !== null && (nbboTicker === 'SPX' || !stockTickers.includes(nbboTicker))) {
+          const nbboTickers = body.nbboTickers ?? (body.nbboTicker == null ? [] : [body.nbboTicker]);
+          if (!Array.isArray(nbboTickers) || nbboTickers.length > 4 ||
+              nbboTickers.some(ticker => ticker === 'SPX' || !stockTickers.includes(ticker))) {
             throw new RequestError('input', 'Invalid stock quote subscription.');
           }
           const chartTickers = body.chartTickers ?? [];
@@ -236,8 +245,8 @@ export function createTerminal({
           const data = tape.update(body.mode, key, tickers);
           const liveStocks = body.mode === 'live';
           const stockData = stocks.update(body.mode, key, liveStocks ? stockTickers.filter(ticker => ticker !== 'SPX') : [],
-            liveStocks ? nbboTicker : null, liveStocks ? chartTickers.filter(ticker => ticker !== 'SPX') : []);
-          if (liveStocks && chartTickers.includes('SPX')) indices.update('live', key, ['I:SPX'], null, ['I:SPX']);
+            liveStocks ? [...new Set(nbboTickers)] : [], liveStocks ? chartTickers.filter(ticker => ticker !== 'SPX') : []);
+          if (liveStocks && chartTickers.includes('SPX')) indices.update('live', key, ['I:SPX'], [], ['I:SPX']);
           else if (indices.mode === 'live') indices.reset('demo', key);
           return reply(200, { ...data, stocks: stockData });
         }

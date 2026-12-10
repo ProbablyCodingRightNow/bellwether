@@ -219,3 +219,22 @@ test('option quotes, stock quotes, and live chart seconds are pushed without a s
   ]);
   await reader.cancel();
 });
+
+test('comparison NBBO subscriptions stay independent and are released by ticker', async t => {
+  const { sockets, send, authenticate } = await socketFixture(t);
+  const live = { mode: 'live', tickers: [], stockTickers: ['QQQ', 'ASTS', 'NVDA', 'SPY'], nbboTickers: ['QQQ', 'ASTS'] };
+  await send(live);
+  authenticate();
+  const stocks = sockets.get('stocks');
+  assert.deepEqual(stocks.sent.at(-1), { action: 'subscribe', params: 'Q.QQQ,Q.ASTS' });
+  const time = easternTime(date, 10);
+  stocks.message([
+    { ev: 'Q', sym: 'QQQ', bp: 650, ap: 650.05, bs: 100, as: 250, t: time },
+    { ev: 'Q', sym: 'ASTS', bp: 80.5, ap: 80.55, bs: 600, as: 700, t: time },
+    { ev: 'Q', sym: 'NVDA', bp: 133, ap: 133.05, bs: 400, as: 200, t: time },
+  ]);
+  assert.deepEqual((await send(live)).stocks.nbboQuotes.map(quote => [quote.ticker, quote.bid]), [['QQQ', 650], ['ASTS', 80.5]]);
+  assert.deepEqual((await send({ ...live, nbboTickers: ['QQQ'] })).stocks.nbboQuotes.map(quote => quote.ticker), ['QQQ']);
+  assert.deepEqual(stocks.sent.at(-1), { action: 'unsubscribe', params: 'Q.ASTS' });
+  assert.equal((await send({ ...live, nbboTickers: ['QQQ', 'ASTS', 'NVDA', 'SPY', 'AAPL'] })).code, 'input');
+});
